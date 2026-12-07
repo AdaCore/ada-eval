@@ -17,7 +17,7 @@ from .types import (
     is_unpacked_data,
 )
 from .types.datasets import is_packed_dataset, is_unpacked_dataset
-from .types.samples import is_unpacked_sample
+from .types.samples import PathMustBeRelativeError, is_unpacked_sample
 
 logger = logging.getLogger(__name__)
 
@@ -221,3 +221,57 @@ def load_datasets(path: Path) -> list[Dataset[Sample]]:
     if len(dataset_paths) == 0:
         logger.warning("No datasets could be found at: %s", path)
     return datasets
+
+
+class OutputDirNotReplaceableError(ValueError):
+    """An output directory holds something other than packed datasets."""
+
+    def __init__(self, output_dir: Path, entry: Path):
+        super().__init__(
+            f"refusing to replace '{output_dir}': '{entry}' is not a packed dataset"
+        )
+
+
+class NothingToSaveError(Exception):
+    """An operation produced no results, so earlier results are kept."""
+
+    def __init__(self, reason: str, output_dir: Path):
+        super().__init__(f"{reason}; leaving '{output_dir}' unchanged")
+
+
+class NoDatasetsFoundError(NothingToSaveError):
+    """The input of an operation holds no datasets."""
+
+    def __init__(self, path: Path, output_dir: Path):
+        super().__init__(f"no datasets found at '{path}'", output_dir)
+
+
+def check_output_dir_replaceable(output_dir: Path) -> None:
+    """
+    Check that saving to `output_dir` can only replace earlier results.
+
+    Call this both before starting work and immediately before saving, since
+    files may be added while the work runs.
+
+    Raises:
+        OutputDirNotReplaceableError: If `output_dir` is a symlink or a file, or
+            contains anything other than packed dataset files that load.
+
+    """
+    if output_dir.is_symlink() or (output_dir.exists() and not output_dir.is_dir()):
+        raise OutputDirNotReplaceableError(output_dir, output_dir)
+    if not output_dir.exists():
+        return
+    for entry in output_dir.iterdir():
+        if entry.is_symlink() or not is_packed_dataset(entry):
+            raise OutputDirNotReplaceableError(output_dir, entry)
+        try:
+            load_packed_dataset(entry)
+        except (
+            InvalidDatasetNameError,
+            UnknownDatasetKindError,
+            PathMustBeRelativeError,
+            ValueError,  # Includes JSON and validation errors
+            OSError,
+        ) as e:
+            raise OutputDirNotReplaceableError(output_dir, entry) from e

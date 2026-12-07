@@ -10,6 +10,10 @@ lib/
 # Run outputs, written by `ada-eval generate` and `ada-eval evaluate`
 /data/generated
 /data/evaluated
+/data/runs
+
+# Local copy of the pinned AdaCore skills
+/tools/adacore-skills
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

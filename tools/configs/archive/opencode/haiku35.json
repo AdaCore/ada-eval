@@ -1,0 +1,5 @@
+{
+    "tool": "opencode",
+    "timeout_s": 600,
+    "model": "anthropic/claude-3-5-haiku-20241022"
+}

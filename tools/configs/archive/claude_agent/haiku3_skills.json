@@ -1,0 +1,9 @@
+{
+    "tool": "claude_agent",
+    "timeout_s": 600,
+    "max_budget_usd": 10.0,
+    "model": "claude-3-5-haiku-20241022",
+    "plugins": [
+        "../../../adacore-skills/plugins/adacore"
+    ]
+}

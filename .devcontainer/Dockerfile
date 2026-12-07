@@ -40,7 +40,8 @@ RUN uv python install 3.13
 
 # Install some coding agents
 RUN curl -fsSL https://claude.ai/install.sh | bash \
-    && curl -fsSL https://opencode.ai/install | bash
+    && curl -fsSL https://opencode.ai/v2/install | bash \
+    && uv tool install mistral-vibe==2.25.8
 
 # Bash history persistence
 USER root

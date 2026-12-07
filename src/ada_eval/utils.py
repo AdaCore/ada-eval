@@ -143,26 +143,23 @@ def run_cmd_with_timeout(
     env: dict[str, str] | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], int]:
     """
-    Run a command with a timeout and return the result.
-
-    The output will be captured with encoding set to UTF-8.
+    Run a command noninteractively and capture its UTF-8 output.
 
     Args:
-        cmd (list[str]): The command to run.
-        working_dir (Path): The directory to run the command in.
-        timeout (int): The timeout in seconds.
-        check (bool): Whether to raise a `subprocess.CalledProcessError` if the
-            command returns a non-zero exit code.
-        env (dict[str, str] | None): environment variables to set for the process
+        cmd (list[str]): Command and arguments.
+        working_dir (Path): Working directory for the process.
+        timeout (int): Time limit in seconds.
+        check (bool): Raise `subprocess.CalledProcessError` for a non-zero exit code.
+        env (dict[str, str] | None): Environment variables for the process.
 
     Returns:
-        result (subprocess.CompletedProcess): The completed process object.
-        runtime_ms (int): The runtime of the process in milliseconds.
+        result (subprocess.CompletedProcess): Captured output and exit status.
+        runtime_ms (int): Elapsed time in milliseconds.
 
     Raises:
-        subprocess.TimeoutExpired: If the timeout is exceeded.
-        subprocess.CalledProcessError: If `check` is `True` and the command
-            returns a non-zero exit code.
+        subprocess.TimeoutExpired: The command exceeded its time limit.
+        subprocess.CalledProcessError: The command exited with a non-zero code
+            and `check` is `True`.
 
     """
     logger.debug("Running command: %s", cmd)
@@ -175,6 +172,8 @@ def run_cmd_with_timeout(
         encoding="utf-8",
         timeout=timeout,
         env=env,
+        # Signal end of input immediately to unattended commands.
+        stdin=subprocess.DEVNULL,
     )
     end = time.monotonic_ns()
     logger.debug("Return code: %d", result.returncode)

@@ -1,0 +1,15 @@
+{
+    "tool": "claude_agent",
+    "timeout_s": 600,
+    "model": "accounts/fireworks/models/deepseek-v4-pro-0813",
+    "base_url": "https://api.fireworks.ai/inference",
+    "api_key_env": "FIREWORKS_API_KEY",
+    "pricing": {
+        "input": 1.32,
+        "output": 3.96,
+        "cache_read": 0.044
+    },
+    "plugins": [
+        "../../adacore-skills/plugins/adacore"
+    ]
+}

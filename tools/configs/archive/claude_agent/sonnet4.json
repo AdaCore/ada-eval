@@ -2,6 +2,5 @@
     "tool": "claude_agent",
     "timeout_s": 600,
     "max_budget_usd": 10.0,
-    "model": "opus",
-    "mcp_config": "../mcp_config/mcp.json"
+    "model": "claude-sonnet-4-20250514"
 }

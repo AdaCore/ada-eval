@@ -5,7 +5,11 @@ from pathlib import Path
 import pytest
 from helpers import assert_git_status, assert_log, setup_git_repo
 
-from ada_eval.datasets.loader import load_datasets
+from ada_eval.datasets.loader import (
+    OutputDirNotReplaceableError,
+    check_output_dir_replaceable,
+    load_datasets,
+)
 from ada_eval.datasets.types.datasets import (
     Dataset,
     dataset_has_sample_type,
@@ -289,3 +293,30 @@ def test_save_datasets_auto_format(
 
     # No unexpected log messages should have been emitted
     assert caplog.records == []
+
+
+def test_check_output_dir_replaceable(tmp_path: Path, generated_test_datasets: Path):
+    # A missing directory or one holding only packed datasets may be replaced.
+    check_output_dir_replaceable(tmp_path / "missing")
+    output_dir = generated_test_datasets
+    check_output_dir_replaceable(output_dir)
+
+    # Anything else is left alone, including `.jsonl` files that do not load.
+    for name, content in [
+        ("notes.md", ""),
+        ("events.jsonl", '{"type": "step"}\n'),
+        ("spark_broken.jsonl", '{"name": "broken"}\n'),
+    ]:
+        (output_dir / name).write_text(content)
+        with pytest.raises(
+            OutputDirNotReplaceableError, match=name.replace(".", r"\.")
+        ):
+            check_output_dir_replaceable(output_dir)
+        (output_dir / name).unlink()
+    (output_dir / "proof_unpacked").mkdir()
+    with pytest.raises(OutputDirNotReplaceableError, match="proof_unpacked"):
+        check_output_dir_replaceable(output_dir)
+    link = tmp_path / "link"
+    link.symlink_to(output_dir)
+    with pytest.raises(OutputDirNotReplaceableError):
+        check_output_dir_replaceable(link)

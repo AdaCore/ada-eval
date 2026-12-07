@@ -1,15 +1,21 @@
+import importlib.util
+import json
 import shutil
 import subprocess
 import textwrap
 from logging import ERROR, WARN
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 from unittest.mock import patch
 
 import pytest
 from helpers import assert_log
 
-from ada_eval.datasets.loader import load_datasets
+from ada_eval.datasets.loader import (
+    NothingToSaveError,
+    OutputDirNotReplaceableError,
+    load_datasets,
+)
 from ada_eval.datasets.types import ExitStatus
 from ada_eval.datasets.types.datasets import (
     Dataset,
@@ -32,7 +38,7 @@ from ada_eval.datasets.types.samples import (
 )
 from ada_eval.tools.factory import create_tool_from_config
 from ada_eval.tools.generic_tool import BaseConfig, GenericTool
-from ada_eval.tools.shell_script import ShellScriptConfig
+from ada_eval.tools.shell_script import PreflightFailedError, ShellScriptConfig
 from ada_eval.utils import gpr_project_path
 
 
@@ -232,19 +238,37 @@ def test_generic_tool(
     assert sum(len(d.samples) for d in generated_datasets) == 3
     check_generated_datasets(generated_datasets)
 
-    # Check that there is a warning when nothing is generated
+    # A file added to the output directory during generation is kept, along
+    # with the earlier results.
+    previous_results = {p.name: p.read_bytes() for p in out_dir.iterdir()}
+    notes = out_dir / "notes.md"
+
+    class NoteAddingTool(MockTool1):
+        def apply(self, sample: AdaSample) -> GeneratedAdaSample:
+            notes.write_text("keep me")
+            return super().apply(sample)
+
+    tool2 = NoteAddingTool.from_config_file(tmp_config_file)
+    with pytest.raises(OutputDirNotReplaceableError, match=r"notes\.md"):
+        tool2.apply_to_directory(compacted_test_datasets, out_dir, jobs=8)
+    capsys.readouterr()
+    caplog.clear()
+    notes.unlink()
+    assert {p.name: p.read_bytes() for p in out_dir.iterdir()} == previous_results
+
+    # Earlier results are also kept when nothing is generated, whether every
+    # sample fails or the input is missing.
     (compacted_test_datasets / "ada_test.jsonl").unlink()
     (compacted_test_datasets / "spark_test.jsonl").unlink()
-    tool1.apply_to_directory(compacted_test_datasets, out_dir, jobs=8)
+    with pytest.raises(NothingToSaveError, match="could not be applied"):
+        tool1.apply_to_directory(compacted_test_datasets, out_dir, jobs=8)
     output = capsys.readouterr()
     assert output.err == ""
     assert output.out == ""
     assert_log(caplog, WARN, "No datasets compatible with mock_tool_1 found.")
-    msg = (
-        "'mock_tool_1' could not be applied to any samples found at "
-        f"'{compacted_test_datasets}'."
-    )
-    assert_log(caplog, WARN, msg)
+    with pytest.raises(NothingToSaveError, match="no datasets found"):
+        tool1.apply_to_directory(tmp_path / "missing", out_dir, jobs=8)
+    assert {p.name: p.read_bytes() for p in out_dir.iterdir()} == previous_results
 
 
 @pytest.mark.skipif(not shutil.which("sh"), reason="sh not available")
@@ -374,3 +398,105 @@ def test_shell_script_runs_with_gpr_tools_env(
     ) as run_cmd:
         tool.apply(sample)
     assert run_cmd.call_args.kwargs["env"]["GPR_PROJECT_PATH"] == gpr_project_path()
+
+
+def test_shell_script_records_model_and_codex_usage(
+    tmp_path: Path, compacted_test_datasets: Path
+):
+    (tmp_path / "script.sh").write_text("#!/usr/bin/env sh\n")
+    config_file = tmp_path / "config.json"
+    config_file.write_text(
+        '{"timeout_s": 1, "shell_script": "script.sh", "model": "gpt-test", '
+        '"output_format": "codex_json"}'
+    )
+    tool = create_tool_from_config(config_file)
+    sample = next(
+        d for d in load_datasets(compacted_test_datasets) if d.kind == SampleKind.SPARK
+    ).samples[0]
+    assert isinstance(sample, SparkSample)
+    events = [
+        {"type": "thread.started", "thread_id": "thr_1"},
+        {"type": "turn.started"},
+        {"type": "item.completed", "item": {"type": "agent_message", "text": "Done"}},
+        {
+            "type": "turn.completed",
+            "usage": {
+                "input_tokens": 32,
+                "cached_input_tokens": 12,
+                "output_tokens": 8,
+            },
+        },
+    ]
+    stdout = "\n".join(json.dumps(e) for e in events)
+    completed = subprocess.CompletedProcess([], returncode=0, stdout=stdout, stderr="")
+    with patch(
+        "ada_eval.tools.shell_script.run_cmd_with_timeout", return_value=(completed, 0)
+    ) as run_cmd:
+        stats = tool.apply(sample).generation_stats
+
+    # The script runs the model named in its configuration.
+    assert run_cmd.call_args.kwargs["env"]["ADA_EVAL_MODEL"] == "gpt-test"
+    assert stats.model == "gpt-test"
+    # Codex counts cached input within its input total.
+    assert stats.input_tokens == 20
+    assert stats.cache_read_tokens == 12
+    assert stats.output_tokens == 8
+    assert stats.session_id == "thr_1"
+
+
+@pytest.mark.skipif(not shutil.which("sh"), reason="sh not available")
+def test_shell_script_preflight(tmp_path: Path):
+    (tmp_path / "script.sh").write_text("#!/usr/bin/env sh\n")
+    check = tmp_path / "check.sh"
+    check.write_text('#!/usr/bin/env sh\necho "skills found in $ADA_EVAL_MODEL" >&2\n')
+    check.chmod(0o755)
+    config_file = tmp_path / "config.json"
+    config_file.write_text(
+        '{"timeout_s": 1, "shell_script": "script.sh", '
+        '"preflight_script": "check.sh", "model": "gpt-test"}'
+    )
+    # The check runs once, when the tool is created, with the runs' environment.
+    create_tool_from_config(config_file)
+    check.write_text(check.read_text() + "exit 1\n")
+    with pytest.raises(PreflightFailedError, match="skills found in gpt-test"):
+        create_tool_from_config(config_file)
+
+
+def test_check_presets_rules():
+    spec = importlib.util.spec_from_file_location(
+        "check_presets", Path(__file__).parents[1] / "tools" / "check_presets.py"
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    check_presets = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(check_presets)
+    catalog: dict[str, Any] = {
+        "anthropic": {"models": {"claude-opus-4-5-20251101": {}}}
+    }
+    # As the OpenCode CLI lists them: Bedrock's profile-only IDs are left out.
+    offered = {
+        "anthropic/claude-sonnet-4-6",
+        "amazon-bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0",
+    }
+
+    def problem(tool: str, **config: str) -> str | None:
+        reason = check_presets.problem(tool, config, catalog, offered)
+        assert reason is None or isinstance(reason, str)
+        return reason
+
+    assert problem("opencode", model="anthropic/claude-sonnet-4-6") is None
+    assert "does not offer" in str(
+        problem(
+            "opencode", model="amazon-bedrock/anthropic.claude-haiku-4-5-20251001-v1:0"
+        )
+    )
+    assert problem("claude_agent", model="claude-opus-4-5-20251101") is None
+    # A dated Anthropic model missing from the catalog has been retired.
+    assert "does not list" in str(
+        problem("claude_agent", model="claude-3-haiku-20240307")
+    )
+    assert problem("claude_agent", model="haiku") is None
+    # Other endpoints are not checked.
+    assert (
+        problem("claude_agent", model="m", base_url="https://api.fireworks.ai") is None
+    )

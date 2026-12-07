@@ -1,0 +1,20 @@
+# Start the proxy with `make bedrock-proxy`. LiteLLM converts Claude Code's
+# Anthropic Messages requests into Chat Completions for Bedrock, using the
+# selected endpoint and its API key. Each model_name must match the model
+# in the corresponding bedrock_* Claude Agent configuration.
+
+model_list:
+  - model_name: mistral.devstral-2-123b
+    litellm_params:
+      model: openai/mistral.devstral-2-123b
+      api_base: os.environ/BEDROCK_OPENAI_BASE_URL
+      api_key: os.environ/AWS_BEARER_TOKEN_BEDROCK
+  - model_name: mistral.mistral-large-3-675b-instruct
+    litellm_params:
+      model: openai/mistral.mistral-large-3-675b-instruct
+      api_base: os.environ/BEDROCK_OPENAI_BASE_URL
+      api_key: os.environ/AWS_BEARER_TOKEN_BEDROCK
+
+litellm_settings:
+  # Omit unsupported Anthropic options when forwarding to Mistral.
+  drop_params: true

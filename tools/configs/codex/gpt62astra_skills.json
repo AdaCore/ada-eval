@@ -1,0 +1,8 @@
+{
+    "tool": "shell_script",
+    "shell_script": "../../codex/gpt62astra_skills.sh",
+    "preflight_script": "../../codex/check_host.sh",
+    "timeout_s": 600,
+    "model": "gpt-6.2-astra",
+    "output_format": "codex_json"
+}

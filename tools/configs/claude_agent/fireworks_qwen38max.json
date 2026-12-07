@@ -1,0 +1,12 @@
+{
+    "tool": "claude_agent",
+    "timeout_s": 600,
+    "model": "accounts/fireworks/models/qwen3p8-max",
+    "base_url": "https://api.fireworks.ai/inference",
+    "api_key_env": "FIREWORKS_API_KEY",
+    "pricing": {
+        "input": 2.0,
+        "output": 6.0,
+        "cache_read": 0.25
+    }
+}

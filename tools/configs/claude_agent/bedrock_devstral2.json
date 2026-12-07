@@ -1,0 +1,11 @@
+{
+    "tool": "claude_agent",
+    "timeout_s": 600,
+    "model": "mistral.devstral-2-123b",
+    "base_url": "http://127.0.0.1:4000",
+    "api_key_env": "AWS_BEARER_TOKEN_BEDROCK",
+    "pricing": {
+        "input": 0.4,
+        "output": 2.0
+    }
+}

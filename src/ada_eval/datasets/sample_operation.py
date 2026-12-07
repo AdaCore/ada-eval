@@ -6,7 +6,12 @@ from pathlib import Path
 
 from tqdm import tqdm
 
-from .loader import load_datasets
+from .loader import (
+    NoDatasetsFoundError,
+    NothingToSaveError,
+    check_output_dir_replaceable,
+    load_datasets,
+)
 from .types import Dataset, Sample, dataset_has_sample_type, save_datasets
 
 logger = logging.getLogger(__name__)
@@ -168,9 +173,18 @@ class SampleOperation[InputType: Sample, OutputType: Sample](ABC):
                 omitted from the output. If `False`, exceptions will propagate
                 as normal.
 
+        Raises:
+            OutputDirNotReplaceableError: If `output_dir` holds anything other
+                than packed datasets, before starting or before saving.
+            NothingToSaveError: If `path` holds no datasets or the operation
+                produced no results, in which case `output_dir` is unchanged.
+
         """
+        check_output_dir_replaceable(output_dir)
         # Load from `path`
         datasets = load_datasets(path)
+        if len(datasets) == 0:
+            raise NoDatasetsFoundError(path, output_dir)
         # Apply to all compatible datasets
         results, failures, incompatible = self.apply_to_datasets(
             datasets, jobs=jobs, catch_exceptions=catch_exceptions
@@ -192,10 +206,8 @@ class SampleOperation[InputType: Sample, OutputType: Sample](ABC):
                 path,
             )
         if len(results) == 0:
-            logger.warning(
-                "'%s' could not be applied to any samples found at '%s'.",
-                self.name,
-                path,
-            )
-        # Save any results to `output_dir`
+            msg = f"'{self.name}' could not be applied to any samples at '{path}'"
+            raise NothingToSaveError(msg, output_dir)
+        # Files may have been added to `output_dir` while the operation ran.
+        check_output_dir_replaceable(output_dir)
         save_datasets(results, output_dir)
