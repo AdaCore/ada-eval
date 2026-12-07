@@ -28,6 +28,7 @@ def test_generate(capsys, tmp_path):
         tool_config: str | None = None,
         dataset: str | None = None,
         jobs: str | None = None,
+        output_dir: str | None = None,
     ):
         test_args = ["ada-eval", "generate"]
         if tool_config is not None:
@@ -36,6 +37,8 @@ def test_generate(capsys, tmp_path):
             test_args += ["--dataset", dataset]
         if jobs is not None:
             test_args += ["--jobs", jobs]
+        if output_dir is not None:
+            test_args += ["--output-dir", output_dir]
         return patch.object(sys, "argv", test_args)
 
     # Mock the tool factory
@@ -60,12 +63,13 @@ def test_generate(capsys, tmp_path):
 
         mock_cpu_count = Mock(return_value=8)
         cpu_count_patch = patch("ada_eval.cli.cpu_count", mock_cpu_count)
-        for dataset, jobs in itertools.product(
+        for dataset, jobs, output_dir in itertools.product(
             [None, "path/to/dataset"],
             [None, "2", "4"],
+            [None, "path/to/output"],
         ):
             with (
-                patch_args(str(config_file), dataset, jobs),
+                patch_args(str(config_file), dataset, jobs, output_dir),
                 cpu_count_patch,
             ):
                 main()
@@ -74,9 +78,12 @@ def test_generate(capsys, tmp_path):
             assert output.out == ""
             mock_create_tool_from_config.assert_called_once_with(config_file)
             dataset_path = EXPANDED_DATASETS_DIR if dataset is None else Path(dataset)
+            output_path = (
+                GENERATED_DATASETS_DIR if output_dir is None else Path(output_dir)
+            )
             mock_tool.apply_to_directory.assert_called_once_with(
                 path=dataset_path,
-                output_dir=GENERATED_DATASETS_DIR,
+                output_dir=output_path,
                 jobs=8 if jobs is None else int(jobs),
             )
             mock_create_tool_from_config.reset_mock()
@@ -89,6 +96,7 @@ def test_evaluate(capsys):
         evals: list[str] | None = None,
         dataset: str | None = None,
         jobs: str | None = None,
+        output_dir: str | None = None,
         *,
         canonical: bool = False,
     ):
@@ -101,6 +109,8 @@ def test_evaluate(capsys):
             test_args += ["--dataset", dataset]
         if jobs is not None:
             test_args += ["--jobs", jobs]
+        if output_dir is not None:
+            test_args += ["--output-dir", output_dir]
         return patch.object(sys, "argv", test_args)
 
     # Mock the `evaluate_directory()` and `cpu_count()` functions
@@ -118,13 +128,14 @@ def test_evaluate(capsys):
         mock_evaluate_directory.assert_not_called()
 
         # Test with various valid argument combinations
-        for evals, dataset, jobs, canonical in itertools.product(
+        for evals, dataset, jobs, output_dir, canonical in itertools.product(
             [None, ["PrOvE", "build"], ["prove"]],
             [None, "path/to/dataset"],
             [None, "2", "4"],
+            [None, "path/to/output"],
             [False, True],
         ):
-            with patch_args(evals, dataset, jobs, canonical=canonical):
+            with patch_args(evals, dataset, jobs, output_dir, canonical=canonical):
                 main()
             output = capsys.readouterr()
             assert output.err == ""
@@ -144,6 +155,8 @@ def test_evaluate(capsys):
                     GENERATED_DATASETS_DIR if dataset is None else Path(dataset)
                 )
                 expected_output_dir = EVALUATED_DATASETS_DIR
+            if output_dir is not None:
+                expected_output_dir = Path(output_dir)
             mock_evaluate_directory.assert_called_once_with(
                 evals=expected_evals,
                 path=expected_dataset_path,

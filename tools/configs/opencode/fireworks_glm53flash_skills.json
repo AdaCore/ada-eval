@@ -1,0 +1,8 @@
+{
+    "tool": "opencode",
+    "timeout_s": 600,
+    "model": "fireworks-ai/accounts/fireworks/models/glm-5p3-flash",
+    "skills": [
+        "../../adacore-skills/plugins/adacore/skills"
+    ]
+}

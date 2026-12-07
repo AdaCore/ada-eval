@@ -3,5 +3,7 @@
     "timeout_s": 600,
     "max_budget_usd": 10.0,
     "model": "haiku",
-    "mcp_config": "../mcp_config/mcp.json"
+    "plugins": [
+        "../../adacore-skills/plugins/adacore"
+    ]
 }

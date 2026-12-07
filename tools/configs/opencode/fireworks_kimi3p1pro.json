@@ -1,0 +1,9 @@
+{
+    "tool": "opencode",
+    "timeout_s": 600,
+    "model": "fireworks-ai/accounts/fireworks/models/kimi-k3p1-pro",
+    "denied_permissions": [
+        "websearch",
+        "webfetch"
+    ]
+}

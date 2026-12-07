@@ -24,6 +24,10 @@ Framework for evaluating LLM based tools for Ada/SPARK use cases.
     - [Adding a new Sample (Challenge/Problem)](#adding-a-new-sample-challengeproblem)
       - [Adding a new SPARK sample](#adding-a-new-spark-sample)
     - [Generating new completions](#generating-new-completions)
+      - [Using the AdaCore skills](#using-the-adacore-skills)
+      - [Using Fireworks models](#using-fireworks-models)
+      - [Using Mistral models on Amazon Bedrock](#using-mistral-models-on-amazon-bedrock)
+      - [Using Mistral Vibe](#using-mistral-vibe)
     - [Evaluating completions](#evaluating-completions)
     - [Smoke testing a setup](#smoke-testing-a-setup)
 
@@ -127,9 +131,9 @@ You can see the CLI options by running:
 uv run ada-eval --help
 ```
 
-If you look at the make target `generate-spark-claude`, you will see an example of how to generate completions for our existing challenges, using Claude Code.
+For example, this target generates completions with Haiku through Claude Code.
 ```sh
-make generate-spark-claude
+make generate-spark-claude-haiku
 ```
 
 ### Adding a new Sample (Challenge/Problem)
@@ -270,13 +274,30 @@ example_sample
 
 ### Generating new completions
 
-To generate new completions for one or multiple datasets, you can use the `generate` command of the CLI. For example, to generate completions for all datasets using Claude Code, you can run:
+Pass a tool configuration to `generate` to run it on one or more datasets.
 ```sh
-uv run ada-eval generate --tool shell_script --tool-config-file tools/configs/claude_code_no_mcp.json
+uv run ada-eval generate --tool-config tools/configs/claude_agent/haiku.json
 ```
-This also available via the shortcut `make generate-spark-claude`.
+`generate` writes to `data/generated/` and replaces what is already there. Pass
+`--output-dir` to keep the results of different configurations apart. The Make
+targets do this for you: each configuration gets its own directory,
+`data/runs/<tool>/<config>/`, and a matching target evaluates it.
+```sh
+make generate-spark-claude-haiku   # data/runs/claude_agent/haiku/generated
+make evaluate-spark-claude-haiku   # data/runs/claude_agent/haiku/evaluated
+```
+An output directory is replaced only if it holds nothing but packed datasets.
+This is checked before generation starts and again just before saving. If
+nothing is generated, for example because the input is missing or every sample
+fails, `generate` fails and leaves the directory unchanged.
 
-Currently you have to specify the type of tool you want to use, and the configuration file for that tool. The configuration files provide a place for modifying settings. Currently there are only shell tools, and the only values are used to specify where the script is located, and how long it should be allowed to run for.
+Choose a file under `tools/configs/` to set the tool, model and timeout.
+The `claude_agent/` directory holds SDK configurations. For [OpenCode](https://opencode.ai/)
+V2, run `npm install -g @opencode/cli` and use a file from `opencode/`.
+`make check-presets` lists configurations whose model their route no longer
+offers. Such configurations move to `tools/configs/archive/`. For OpenCode it
+asks the installed CLI which models it offers, given placeholder credentials and
+the current models.dev catalog, so no requests reach the providers.
 
 This interface is not final.
 
@@ -285,6 +306,119 @@ This interface is not final.
 > attempt to and succeed in circumventing the benchmark by discovering
  solutions elsewhere on the filesystem.
 
+#### Using the AdaCore skills
+
+Choose a `*_skills.json` configuration to give the model access to [AdaCore skills](https://github.com/AdaCore/skills)
+for GNATprove, Alire and other tools. The skills Make targets fetch `ADACORE_SKILLS_REV`
+into `tools/adacore-skills/` before starting generation.
+```sh
+make generate-spark-claude-skills-haiku
+```
+List the desired Claude Code plugins under `plugins`. OpenCode reads skill directories
+from `skills`.
+
+OpenCode, Mistral Vibe and Codex runs see only the skills their configuration
+names, apart from each tool's own bundled skills.
+
+- OpenCode and Vibe skills are copied into a temporary directory for each run.
+- OpenCode gets its own configuration directory. Project configuration, such as
+  `.opencode` directories and skills above the sample, and Claude Code imports
+  are switched off.
+- Inherited settings that could add configuration files or skill paths are
+  dropped: every `OPENCODE_*` variable except `OPENCODE_API_KEY`, and every
+  `VIBE_*` variable.
+- OpenCode and Vibe also read `~/.agents/skills`, with no setting to stop them,
+  so they refuse to start while that directory holds skills.
+- Codex configurations run `tools/codex/check_host.sh` once before the first
+  sample. It stops the run if `~/.agents/skills`, `$CODEX_HOME/skills` or
+  `/etc/codex/skills` holds skills, apart from the bundled ones Codex installs in
+  `$CODEX_HOME/skills/.system`.
+
+#### Using Fireworks models
+
+Export `FIREWORKS_API_KEY` to run [Fireworks](https://fireworks.ai/) models through
+Claude Code or OpenCode. For example, these targets select the same model.
+```sh
+export FIREWORKS_API_KEY=fw_...
+make generate-spark-claude-fireworks_glm53
+make generate-spark-opencode-fireworks_glm53
+make evaluate-spark-claude-fireworks_glm53
+make evaluate-spark-opencode-fireworks_glm53
+```
+Add configurations to `tools/configs/claude_agent/` or `tools/configs/opencode/`.
+Pin the model ID, for example `accounts/fireworks/models/glm-5p3`, so an alias
+update cannot switch models partway through a run.
+
+For Claude Agent with a custom `base_url`, set `pricing` to the provider’s rates in
+USD per million tokens and omit `max_budget_usd`. OpenCode reads costs directly
+from Fireworks. [Fireworks pricing](https://docs.fireworks.ai/serverless/pricing)
+
+#### Using Mistral models on Amazon Bedrock
+
+To reach Mistral on [Amazon Bedrock](https://aws.amazon.com/bedrock/), Claude Code
+sends requests through a local [LiteLLM](https://docs.litellm.ai/) proxy. The proxy
+converts Anthropic Messages to Chat Completions for Mistral. Export a
+[Bedrock API key](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html)
+in both terminals. Start the proxy in the first, then run generation in the second.
+```sh
+export AWS_BEARER_TOKEN_BEDROCK=...
+make bedrock-proxy                      # BEDROCK_ENDPOINT=mantle (default) or runtime
+make generate-spark-claude-bedrock_devstral2
+```
+Match each `bedrock_*` configuration's `model` to a `model_name` in
+`tools/litellm/bedrock.yaml`. The supplied rates and proxy endpoint use us-east-1.
+The proxy appends its output to `data/bedrock-proxy.log`. For lengthy runs, a
+long-term API key avoids HTTP 401 failures when the session that issued a
+short-term key expires. [Bedrock pricing](https://aws.amazon.com/bedrock/pricing/)
+
+#### Using Mistral Vibe
+
+Install [Mistral Vibe](https://github.com/mistralai/mistral-vibe) with
+`make install-mistral-vibe` to use the pinned CLI. Vibe talks directly to an
+OpenAI-compatible endpoint. The configurations in `tools/configs/mistral_vibe/`
+use the Bedrock mantle endpoint in us-east-1 and read the API key from
+`AWS_BEARER_TOKEN_BEDROCK`.
+```sh
+export AWS_BEARER_TOKEN_BEDROCK=...
+make generate-spark-vibe-bedrock_devstral2
+make generate-spark-vibe-skills-bedrock_devstral2
+make evaluate-spark-vibe-bedrock_devstral2
+make evaluate-spark-vibe-skills-bedrock_devstral2
+```
+Each run uses a fresh `VIBE_HOME` and the model named in the configuration.
+Telemetry, update checks, connectors and `ask_user_question` are disabled. A
+run fails if Vibe still offered connector tools or MCP servers.
+Vibe calculates cost using the configured `pricing` in USD per million tokens.
+
+#### Using Codex
+
+The configurations in `tools/configs/codex/` run Codex through the
+`shell_script` tool. `tools/codex/run_codex.sh` runs `codex exec` without its
+sandbox and with web search switched off, and token usage is read from its JSON
+output.
+```sh
+make generate-spark-codex-gpt62sol
+make generate-spark-codex-skills-gpt62sol
+make evaluate-spark-codex-gpt62sol
+make evaluate-spark-codex-skills-gpt62sol
+```
+
+#### Tasks delegated to subagents
+
+OpenCode and Vibe can hand part of a task to a subagent. Token counts, cost and
+turns include that work:
+
+- Vibe logs each subagent as a session of its own, inside the session that
+  delegated to it, and these are added to the main session's totals.
+- OpenCode's JSON output covers only the main session, so the totals come from
+  OpenCode's session database (`opencode debug paths` names it): every session
+  that ran in the sample's directory. That database is internal to OpenCode. If
+  it cannot be read, the run records the main session's usage only and logs a
+  warning. Requests that failed, for example on authentication, are not counted
+  as turns.
+
+In both tools the execution log lists the main session's steps only.
+
 ### Evaluating completions
 
 To evaluate completions that were generated as described in the previous section, you can run
@@ -292,6 +426,11 @@ To evaluate completions that were generated as described in the previous section
 uv run ada-eval evaluate
 ```
 which will run all available evaluations on the generations in `data/generated/`, and save the results to `data/evaluated/`.
+Use `--dataset` and `--output-dir` to evaluate another directory, or the
+`make evaluate-…` target that matches a Make generation target. As with
+`generate`, the output directory may hold only packed datasets, and is left
+unchanged if nothing is evaluated. The one exception is writing back into the
+dataset itself, which `--canonical` does by default.
 
 For more options, such as specifying which evaluations are run, see the output of
 ```sh
@@ -312,7 +451,7 @@ This interface is not final.
 
 Check generation and evaluation for one sample with a tool configuration:
 ```sh
-make smoke-test CONFIG=tools/configs/claude_agent_haiku.json
+make smoke-test CONFIG=tools/configs/claude_agent/haiku.json
 ```
 The command first evaluates the canonical solution to check the Ada/SPARK
 toolchain. It then generates and evaluates a solution with the configured tool,
@@ -339,7 +478,7 @@ to fail without clearing anything.
 
 To inspect the evaluated results from this example:
 ```sh
-uv run ada-eval report --dataset-dirs data/smoke-test/claude_agent_haiku/evaluated
+uv run ada-eval report --dataset-dirs data/smoke-test/claude_agent/haiku/evaluated
 ```
 
 ## Acknowledgments

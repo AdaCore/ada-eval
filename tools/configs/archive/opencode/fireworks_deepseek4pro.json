@@ -1,0 +1,5 @@
+{
+    "tool": "opencode",
+    "timeout_s": 600,
+    "model": "fireworks-ai/accounts/fireworks/models/deepseek-v4-pro-0813"
+}

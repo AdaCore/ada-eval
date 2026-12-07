@@ -1,0 +1,8 @@
+{
+    "tool": "opencode",
+    "timeout_s": 600,
+    "model": "amazon-bedrock/anthropic.claude-3-opus-20240229-v1:0",
+    "skills": [
+        "../../../adacore-skills/plugins/adacore/skills"
+    ]
+}

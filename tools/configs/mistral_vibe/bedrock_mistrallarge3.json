@@ -1,0 +1,11 @@
+{
+    "tool": "mistral_vibe",
+    "timeout_s": 600,
+    "model": "mistral.mistral-large-3-675b-instruct",
+    "api_base": "https://bedrock-mantle.us-east-1.api.aws/v1",
+    "api_key_env": "AWS_BEARER_TOKEN_BEDROCK",
+    "pricing": {
+        "input": 0.5,
+        "output": 1.5
+    }
+}

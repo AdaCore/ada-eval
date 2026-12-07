@@ -11,7 +11,11 @@ import pytest
 from helpers import assert_git_status, assert_log, dictify_datasets, setup_git_repo
 
 from ada_eval.datasets import Dataset, dataset_has_sample_type
-from ada_eval.datasets.loader import load_datasets
+from ada_eval.datasets.loader import (
+    NothingToSaveError,
+    OutputDirNotReplaceableError,
+    load_datasets,
+)
 from ada_eval.datasets.trivial_generations import generate_canonical
 from ada_eval.datasets.types.directory_contents import DirectoryContents
 from ada_eval.datasets.types.evaluation_stats import (
@@ -500,25 +504,24 @@ def test_evaluate_directory_no_generations(
     capsys: pytest.CaptureFixture[str],
     caplog: pytest.LogCaptureFixture,
 ):
-    """Test that `evaluate_datasets()` warns when run on initial datasets."""
+    """Test that `evaluate_datasets()` keeps earlier results given no generations."""
     output_dir = tmp_path / "output"
     assert not output_dir.exists()
-    with patch("ada_eval.evals.evaluate.create_eval", mock_create_eval):
+    with (
+        patch("ada_eval.evals.evaluate.create_eval", mock_create_eval),
+        pytest.raises(NothingToSaveError, match="compatible with any eval"),
+    ):
         evaluate_directory(
             [Eval.BUILD],
             path=expanded_test_datasets,
             output_dir=output_dir,
             jobs=8,
         )
-    assert output_dir.exists()
-    assert list(output_dir.iterdir()) == []
+    assert not output_dir.exists()
     for name in ["ada_test", "explain_test", "spark_test"]:
         msg = f"Dataset '{name}' does not contain generations; Skipping evaluation."
         assert_log(caplog, WARN, msg)
     assert_log(caplog, WARN, "No datasets compatible with build found.")
-    assert_log(
-        caplog, WARN, "No datasets were compatible with any eval; no results to save."
-    )
     output = capsys.readouterr()
     assert output.out == ""
     assert output.err == ""
@@ -539,21 +542,76 @@ def test_evaluate_directory_save_unpacked(tmp_path: Path, expanded_test_datasets
         )
     assert (output_dir / "spark_test.jsonl").is_file()
     assert not (output_dir / "spark_test").exists()
-    # If saving to a directory already containing unpacked datasets, output
-    # should be saved in unpacked format
-    shutil.rmtree(output_dir)
-    output_dir.mkdir()
-    shutil.copytree(expanded_test_datasets / "ada_test", output_dir / "ada_test")
+    # When writing back into unpacked datasets, output should be saved in
+    # unpacked format
     with patch("ada_eval.evals.evaluate.create_eval", mock_create_eval):
         evaluate_directory(
             [Eval.BUILD],
             path=expanded_test_datasets,
-            output_dir=output_dir,
+            output_dir=expanded_test_datasets,
             jobs=8,
             canonical_evaluation=True,
         )
-    assert (output_dir / "spark_test").is_dir()
-    assert not (output_dir / "spark_test.jsonl").exists()
+    assert (expanded_test_datasets / "spark_test").is_dir()
+    assert not (expanded_test_datasets / "spark_test.jsonl").exists()
+
+
+def test_evaluate_directory_keeps_unexpected_output(
+    tmp_path: Path, generated_test_datasets: Path, expanded_test_datasets: Path
+):
+    """Test that only the input dataset itself may hold more than results."""
+    output_dir = tmp_path / "output"
+    output_dir.mkdir()
+    notes = output_dir / "notes.md"
+    notes.write_text("keep me")
+    for path, canonical in [
+        (generated_test_datasets, False),
+        (expanded_test_datasets, True),
+    ]:
+        with (
+            patch("ada_eval.evals.evaluate.create_eval", mock_create_eval),
+            pytest.raises(OutputDirNotReplaceableError, match=r"notes\.md"),
+        ):
+            evaluate_directory(
+                [Eval.BUILD],
+                path=path,
+                output_dir=output_dir,
+                jobs=8,
+                canonical_evaluation=canonical,
+            )
+    assert notes.read_text() == "keep me"
+
+    # A file added while the evals run is also kept.
+    notes.unlink()
+
+    def add_notes(*args, **kwargs):
+        notes.write_text("keep me")
+        return evaluate_datasets(*args, **kwargs)
+
+    with (
+        patch("ada_eval.evals.evaluate.create_eval", mock_create_eval),
+        patch("ada_eval.evals.evaluate.evaluate_datasets", add_notes),
+        pytest.raises(OutputDirNotReplaceableError, match=r"notes\.md"),
+    ):
+        evaluate_directory(
+            [Eval.BUILD], path=generated_test_datasets, output_dir=output_dir, jobs=8
+        )
+    assert notes.read_text() == "keep me"
+
+
+def test_evaluate_directory_missing_input(
+    tmp_path: Path, evaluated_test_datasets: Path
+):
+    """Test that a missing input leaves earlier results in place."""
+    before = sorted(p.name for p in evaluated_test_datasets.iterdir())
+    with pytest.raises(NothingToSaveError, match="no datasets found"):
+        evaluate_directory(
+            [Eval.BUILD],
+            path=tmp_path / "missing",
+            output_dir=evaluated_test_datasets,
+            jobs=8,
+        )
+    assert sorted(p.name for p in evaluated_test_datasets.iterdir()) == before
 
 
 @pytest.mark.slow

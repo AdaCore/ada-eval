@@ -2,7 +2,12 @@ import logging
 from collections.abc import Sequence
 from pathlib import Path
 
-from ada_eval.datasets.loader import load_datasets
+from ada_eval.datasets.loader import (
+    NoDatasetsFoundError,
+    NothingToSaveError,
+    check_output_dir_replaceable,
+    load_datasets,
+)
 from ada_eval.datasets.trivial_generations import generate_canonical
 from ada_eval.datasets.types import (
     Dataset,
@@ -142,9 +147,23 @@ def evaluate_directory(
             `canonical_evaluation_results` field (merged with any results
             already present).
 
+    Raises:
+        OutputDirNotReplaceableError: If `output_dir` is not `path` itself and
+            holds anything other than packed datasets, before starting or
+            before saving.
+        NothingToSaveError: If `path` holds no datasets or none could be
+            evaluated, in which case `output_dir` is unchanged.
+
     """
+    # Writing the results back into the input dataset is the one case where
+    # the output may hold more than earlier results.
+    in_place = output_dir.resolve() == path.resolve()
+    if not in_place:
+        check_output_dir_replaceable(output_dir)
     # Load datasets
     datasets_unchecked = load_datasets(path)
+    if len(datasets_unchecked) == 0:
+        raise NoDatasetsFoundError(path, output_dir)
     # Evaluate datasets
     evaluated_datasets: Sequence[Dataset[Sample]]
     if canonical_evaluation:
@@ -163,10 +182,11 @@ def evaluate_directory(
                 )
         # Evaluate all datasets
         evaluated_datasets = evaluate_datasets(evals, datasets, jobs=jobs)
-        # Warn if nothing was evaluated
         if len(evaluated_datasets) == 0:
-            logger.warning(
-                "No datasets were compatible with any eval; no results to save."
-            )
+            msg = f"no datasets at '{path}' were compatible with any eval"
+            raise NothingToSaveError(msg, output_dir)
+    # Files may have been added to `output_dir` while the evals ran.
+    if not in_place:
+        check_output_dir_replaceable(output_dir)
     # Save results to `output_dir` (respecting the format of any existing data)
     save_datasets_auto_format(evaluated_datasets, output_dir)

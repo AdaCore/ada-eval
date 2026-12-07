@@ -1,0 +1,13 @@
+{
+    "tool": "claude_agent",
+    "timeout_s": 600,
+    "max_budget_usd": 10.0,
+    "model": "claude-opus-5-5",
+    "plugins": [
+        "../../adacore-skills/plugins/adacore"
+    ],
+    "disallowed_tools": [
+        "WebSearch",
+        "WebFetch"
+    ]
+}

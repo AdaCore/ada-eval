@@ -1,0 +1,5 @@
+{
+    "tool": "opencode",
+    "timeout_s": 600,
+    "model": "anthropic/claude-sonnet-4-20250514"
+}

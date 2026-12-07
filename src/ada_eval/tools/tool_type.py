@@ -8,6 +8,8 @@ class ToolType(StrEnum):
 
     SHELL_SCRIPT = "shell_script"
     CLAUDE_AGENT = "claude_agent"
+    OPENCODE = "opencode"
+    MISTRAL_VIBE = "mistral_vibe"
 
     # Makes the constructor case-insensitive
     @classmethod

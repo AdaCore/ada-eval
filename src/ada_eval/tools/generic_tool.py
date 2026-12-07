@@ -26,6 +26,50 @@ class LLMConfig(BaseModel):
     max_output_tokens: int = 4096
 
 
+class ConfigDirMissingError(FileNotFoundError):
+    def __init__(self, path: Path):
+        super().__init__(
+            f"Directory not found: {path} (for the AdaCore skills, run "
+            "`make fetch-adacore-skills`)"
+        )
+
+
+def resolve_config_dirs(config_file: Path, dirs: list[Path]) -> list[Path]:
+    """Find and validate each directory relative to the configuration file."""
+    resolved = [(config_file.parent / directory).resolve() for directory in dirs]
+    for path in resolved:
+        if not path.is_dir():
+            raise ConfigDirMissingError(path)
+    return resolved
+
+
+class HostSkillsError(Exception):
+    """User-level skills would be offered to the agent alongside its own."""
+
+    def __init__(self, path: Path):
+        super().__init__(
+            f"'{path}' contains skills that OpenCode and Mistral Vibe offer to "
+            "every run, whatever the configuration names. Move them aside so "
+            "each run sees only the skills its configuration selects."
+        )
+
+
+def check_no_host_skills() -> None:
+    """
+    Check that no user-level skills would leak into an agent run.
+
+    OpenCode and Mistral Vibe both read `~/.agents/skills`, and neither offers
+    a setting that turns this off.
+
+    Raises:
+        HostSkillsError: If that directory holds anything.
+
+    """
+    path = Path.home() / ".agents" / "skills"
+    if path.is_dir() and any(path.iterdir()):
+        raise HostSkillsError(path)
+
+
 class BaseConfig(BaseModel):
     timeout_s: int
 

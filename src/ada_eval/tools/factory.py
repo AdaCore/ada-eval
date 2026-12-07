@@ -2,6 +2,8 @@ import json
 from pathlib import Path
 
 from .claude_agent import ClaudeAgent
+from .mistral_vibe import MistralVibe
+from .opencode import OpenCode
 from .shell_script import ShellScript
 from .tool_type import ToolType
 
@@ -11,22 +13,13 @@ class UnsupportedToolError(Exception):
         super().__init__(f"Unsupported tool: {tool}")
 
 
-def create_tool_from_config(config_file: Path) -> ShellScript | ClaudeAgent:
+def create_tool_from_config(
+    config_file: Path,
+) -> ShellScript | ClaudeAgent | OpenCode | MistralVibe:
     """
-    Create a tool instance from a config file.
+    Read the tool identifier from JSON and construct the matching adapter.
 
-    The tool type is inferred from the 'tool' field in the config.
-
-    Args:
-        config_file (Path): path to config file for the tool. should be a JSON
-            file containing at least a 'tool' field indicating the type of tool.
-
-    Raises:
-        UnsupportedToolError: if the tool type specified in the config is not supported.
-
-    Returns:
-        ShellScript | ClaudeAgent: the instantiated tool object
-
+    An unimplemented identifier raises UnsupportedToolError.
     """
     # Peek at the config to determine tool type
     config_data = json.loads(config_file.read_text(encoding="utf-8"))
@@ -37,5 +30,9 @@ def create_tool_from_config(config_file: Path) -> ShellScript | ClaudeAgent:
             return ShellScript.from_config_file(config_file)
         case ToolType.CLAUDE_AGENT:
             return ClaudeAgent.from_config_file(config_file)
+        case ToolType.OPENCODE:
+            return OpenCode.from_config_file(config_file)
+        case ToolType.MISTRAL_VIBE:
+            return MistralVibe.from_config_file(config_file)
         case _:
             raise UnsupportedToolError(tool_type)

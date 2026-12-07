@@ -36,7 +36,7 @@ def call_pack_datasets(args):
 def generate(args):
     tool = create_tool_from_config(args.tool_config)
     tool.apply_to_directory(
-        path=args.dataset, output_dir=GENERATED_DATASETS_DIR, jobs=args.jobs
+        path=args.dataset, output_dir=args.output_dir, jobs=args.jobs
     )
 
 
@@ -47,10 +47,12 @@ def evaluate(args):
         args.dataset = (
             EXPANDED_DATASETS_DIR if args.canonical else GENERATED_DATASETS_DIR
         )
+    if args.output_dir is None:
+        args.output_dir = args.dataset if args.canonical else EVALUATED_DATASETS_DIR
     evaluate_directory(
         evals=args.evals,
         path=args.dataset,
-        output_dir=args.dataset if args.canonical else EVALUATED_DATASETS_DIR,
+        output_dir=args.output_dir,
         jobs=args.jobs,
         canonical_evaluation=args.canonical,
     )
@@ -185,6 +187,17 @@ def main() -> None:
         help="Path to tool configuration file (tool type is inferred from the config)",
         required=True,
     )
+    generate_parser.add_argument(
+        "--output-dir",
+        type=Path,
+        help=(
+            "Directory for the generated datasets. Previous results there are "
+            "replaced, so give each tool configuration its own directory to keep "
+            "results side by side. The directory may hold only packed datasets, "
+            "and is left unchanged if nothing is generated"
+        ),
+        default=GENERATED_DATASETS_DIR,
+    )
 
     # Evaluate completions for a dataset
     evaluation_parser = subparsers.add_parser("evaluate", help="Evaluate completions")
@@ -206,6 +219,18 @@ def main() -> None:
             "Path to a dataset or a directory of datasets. (Default: "
             f"'{GENERATED_DATASETS_DIR}', or '{EXPANDED_DATASETS_DIR}' if "
             "'--canonical' is set)"
+        ),
+        default=None,
+    )
+    evaluation_parser.add_argument(
+        "--output-dir",
+        type=Path,
+        help=(
+            "Directory for the evaluated datasets, replacing previous results "
+            "there. Unless it is the dataset itself, it may hold only packed "
+            "datasets. It is left unchanged if nothing is evaluated. (Default: "
+            f"'{EVALUATED_DATASETS_DIR}', or the dataset itself if '--canonical' "
+            "is set)"
         ),
         default=None,
     )

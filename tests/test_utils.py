@@ -1,8 +1,10 @@
 import copy
 import os
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -13,6 +15,7 @@ from ada_eval.utils import (
     gpr_tools_env,
     index_from_line_and_col,
     make_files_relative_to,
+    run_cmd_with_timeout,
     sparklib_project_dir,
 )
 
@@ -153,3 +156,10 @@ def test_gpr_project_path(gnatprove_prefix: Path, monkeypatch: pytest.MonkeyPatc
     (gnatprove_prefix / "lib" / "gnat" / "sparklib_internal.gpr").unlink()
     assert gpr_project_path() == ""
     assert gpr_project_path(Path("/sol")) == "/sol"
+
+
+def test_run_cmd_with_timeout_has_empty_stdin(tmp_path: Path):
+    with patch("ada_eval.utils.subprocess.run", wraps=subprocess.run) as run:
+        result, _ = run_cmd_with_timeout(["true"], tmp_path, timeout=5)
+    assert result.returncode == 0
+    assert run.call_args.kwargs["stdin"] == subprocess.DEVNULL
